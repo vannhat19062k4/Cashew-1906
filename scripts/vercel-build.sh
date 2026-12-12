@@ -18,6 +18,10 @@ fi
 export PATH="$FLUTTER_ROOT/bin:$PATH"
 export CI=true
 
+# Vercel extracts the SDK under /tmp with ownership that differs from the build
+# user. Mark this SDK checkout safe so Flutter's Git version checks can run.
+git config --global --add safe.directory "$FLUTTER_ROOT"
+
 flutter config --no-analytics --enable-web
 flutter precache --web
 
