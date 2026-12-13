@@ -5,7 +5,6 @@
 // found in the LICENSE file.
 
 import 'package:flutter/foundation.dart' show clampDouble;
-import 'package:flutter/widgets.dart';
 
 import 'package:flutter/material.dart';
 
@@ -1060,11 +1059,11 @@ class _ClampTextScaleFactor extends StatelessWidget {
   Widget build(BuildContext context) {
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(
-        textScaleFactor: clampDouble(
+        textScaler: TextScaler.linear(clampDouble(
           MediaQuery.textScaleFactorOf(context),
           0.0,
           upperLimit,
-        ),
+        )),
       ),
       child: child,
     );

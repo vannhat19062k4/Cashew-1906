@@ -27,7 +27,6 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:io';
 import 'package:csv/csv.dart';
-import 'package:flutter_charset_detector/flutter_charset_detector.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
@@ -66,8 +65,7 @@ class _ImportCSVState extends State<ImportCSV> {
         } else {
           File file = File(result.files.single.path ?? "");
           Uint8List fileBytes = await file.readAsBytes();
-          DecodingResult decoded = await CharsetDetector.autoDecode(fileBytes);
-          csvString = decoded.string;
+          csvString = utf8.decode(fileBytes);
         }
         // print(csvString);
         return csvString;
@@ -104,11 +102,10 @@ class _ImportCSVState extends State<ImportCSV> {
   Future<void> _assignColumns(String csvString,
       {bool importFromSheets = false}) async {
     try {
-      List<List<String>> fileContents = CsvToListConverter().convert(
-        csvString,
-        eol: '\n',
-        shouldParseNumbers: false,
-      );
+      List<List<String>> fileContents = csv
+          .decode(csvString)
+          .map((row) => row.map((value) => value.toString()).toList())
+          .toList();
       int maxColumns = fileContents.fold(
           0, (prev, element) => element.length > prev ? element.length : prev);
 
@@ -830,11 +827,11 @@ Future saveSampleCSV({required BuildContext boxContext}) async {
       "",
       "",
     ]);
-    String csv = ListToCsvConverter().convert(csvData);
+    String csvOutput = csv.encode(csvData);
     String fileName = "cashew-import-template" +
         DateTime.now().millisecondsSinceEpoch.toString() +
         ".csv";
-    return saveCSV(boxContext: boxContext, csv: csv, fileName: fileName);
+    return saveCSV(boxContext: boxContext, csv: csvOutput, fileName: fileName);
   });
   return;
 }

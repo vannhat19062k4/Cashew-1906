@@ -55,3 +55,5 @@ keystore.jks
 
 /.firebase
 .firebase/
+# Widget Preview related
+.widget_preview/

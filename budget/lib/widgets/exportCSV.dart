@@ -148,7 +148,7 @@ class ExportCSV extends StatelessWidget {
       csvData.add(output.first.keys.toList()); // Add first row headers
       csvData.addAll(output.map((map) => map.values.toList()));
       // print(csvData);
-      String csv = ListToCsvConverter().convert(csvData);
+      String csvOutput = csv.encode(csvData);
 
       String fileName;
       if (dateTimeRange != null) {
@@ -172,7 +172,7 @@ class ExportCSV extends StatelessWidget {
             "cashew-" + cleanFileNameString(DateTime.now().toString()) + ".csv";
       }
 
-      await saveCSV(boxContext: boxContext, csv: csv, fileName: fileName);
+      await saveCSV(boxContext: boxContext, csv: csvOutput, fileName: fileName);
     });
   }
 
