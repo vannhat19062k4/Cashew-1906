@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:budget/colors.dart';
 import 'package:budget/database/initializeDefaultDatabase.dart';
 import 'package:budget/database/tables.dart';
@@ -347,6 +348,24 @@ Future<bool> runAllCloudFunctions(BuildContext context,
 }
 
 class PageNavigationFrameworkState extends State<PageNavigationFramework> {
+  Timer? _sheetsPoll;
+
+  @override
+  void dispose() {
+    _sheetsPoll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _pollSheets() async {
+    if (!mounted || !entireAppLoaded || runningCloudFunctions ||
+        googleUser == null || sheetsSyncSpreadsheet.isEmpty) return;
+    try {
+      await syncData(context, downloadOnly: true);
+    } catch (error) {
+      debugPrint('Google Sheets download failed: ${error.runtimeType}');
+    }
+  }
+
   final List<Widget> pages = [
     HomePage(key: homePageStateKey), // 0
     TransactionsListPage(key: transactionsListPageStateKey), //1
@@ -398,6 +417,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
   @override
   void initState() {
     super.initState();
+    _sheetsPoll = Timer.periodic(const Duration(minutes: 1), (_) => _pollSheets());
 
     // Functions to run after entire UI loaded
     Future.delayed(Duration.zero, () async {

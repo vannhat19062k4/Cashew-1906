@@ -3,6 +3,8 @@ import 'package:async/async.dart';
 import 'dart:convert';
 import 'package:budget/database/binary_string_conversion.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/database/platform/shared.dart';
+import 'package:budget/struct/sheetsSyncStorage.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -20,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:http/http.dart' as http;
 import 'dart:io';
 
 bool isSyncBackupFile(String? backupFileName) {
@@ -74,10 +77,66 @@ Future<bool> setDateOfLastSyncedWithClient(
 // if changeMadeSync show loading and check if syncEveryChange is turned on
 Timer? syncTimeoutTimer;
 Debouncer backupDebounce = Debouncer(milliseconds: 5000);
+Future<void> _saveSheetsSnapshot(SheetsSyncStorage storage) async {
+  final snapshot = await getCurrentDBFileInfo();
+  await storage.save(getCurrentDeviceSyncBackupFileName(),
+      List<int>.from(snapshot.dbFileBytes as Iterable));
+}
+
+bool _savingSheetsSnapshot = false;
+Timer? _sheetsRetry;
+int _sheetsRetrySeconds = 15;
+
 Future<bool> createSyncBackup(
     {bool changeMadeSync = false,
     bool changeMadeSyncWaitForDebounce = true}) async {
   if (appStateSettings["hasSignedIn"] == false) return false;
+  final spreadsheet = sheetsSyncSpreadsheet;
+  if (spreadsheet.isNotEmpty && changeMadeSync) {
+    if (changeMadeSyncWaitForDebounce) {
+      backupDebounce.run(() {
+        createSyncBackup(
+            changeMadeSync: true, changeMadeSyncWaitForDebounce: false);
+      });
+      return true;
+    }
+    if (googleUser == null) return false;
+    if (_savingSheetsSnapshot || _syncRequestRunning) {
+      backupDebounce.run(() {
+        createSyncBackup(
+            changeMadeSync: true, changeMadeSyncWaitForDebounce: false);
+      });
+      return false;
+    }
+
+    final user = googleUser!;
+    _savingSheetsSnapshot = true;
+    GoogleAuthClient? client;
+    try {
+      client = GoogleAuthClient(await user.authHeaders);
+      await _saveSheetsSnapshot(SheetsSyncStorage(client, spreadsheet));
+      _sheetsRetry?.cancel();
+      _sheetsRetrySeconds = 15;
+      return true;
+    } catch (error) {
+      // The local database remains the source for the next attempt.
+      debugPrint('Google Sheets backup failed: ${error.runtimeType}');
+      final status = error is drive.DetailedApiRequestError ? error.status : null;
+      if (error is http.ClientException || error is TimeoutException ||
+          status == 429 || (status != null && status >= 500)) {
+        _sheetsRetry?.cancel();
+        _sheetsRetry = Timer(Duration(seconds: _sheetsRetrySeconds), () {
+          if (googleUser != user || sheetsSyncSpreadsheet != spreadsheet) return;
+          createSyncBackup(changeMadeSync: true, changeMadeSyncWaitForDebounce: false);
+        });
+        if (_sheetsRetrySeconds < 120) _sheetsRetrySeconds *= 2;
+      }
+      return false;
+    } finally {
+      client?.close();
+      _savingSheetsSnapshot = false;
+    }
+  }
   if (errorSigningInDuringCloud == true) return false;
   if (appStateSettings["backupSync"] == false) return false;
   if (changeMadeSync == true && appStateSettings["syncEveryChange"] == false)
@@ -154,6 +213,7 @@ class SyncLog {
     required this.transactionDateTime,
     required this.pk,
     this.itemToUpdate,
+    this.sourceDeleteLog,
   });
 
   DeleteLogType? deleteLogType;
@@ -161,6 +221,7 @@ class SyncLog {
   DateTime? transactionDateTime;
   String pk;
   dynamic itemToUpdate;
+  final DeleteLog? sourceDeleteLog;
 
   @override
   String toString() {
@@ -193,7 +254,11 @@ Future<bool> runForceSignIn(BuildContext context) async {
   );
 }
 
-Future<bool> syncData(BuildContext context) async {
+bool _syncRequestRunning = false;
+
+Future<bool> syncData(BuildContext context, {bool downloadOnly = false}) async {
+  if (_syncRequestRunning) return false;
+  _syncRequestRunning = true;
   // Create a new instance of the completer
   if (syncDataCompleter.isCompleted) {
     syncDataCompleter = CancelableCompleter(onCancel: () {
@@ -201,20 +266,26 @@ Future<bool> syncData(BuildContext context) async {
     });
   }
 
-  syncDataCompleter.complete(Future.value(_syncData(context)));
+  syncDataCompleter.complete(_syncData(context, downloadOnly: downloadOnly).whenComplete(() {
+    _syncRequestRunning = false;
+    requestSyncDataCancel = false;
+    canSyncData = true;
+    loadingIndeterminateKey.currentState?.setVisibility(false);
+  }));
   return syncDataCompleter.operation.value;
 }
 
 // load the latest backup and import any newly modified data into the db
-Future<bool> _syncData(BuildContext context) async {
+Future<bool> _syncData(BuildContext context, {required bool downloadOnly}) async {
   if (canSyncData == false) return false;
   // Syncing data seems to fail on iOS debug mode (at least on iPad).
   // When actually creating the entries, it seems the device disconnects.
   // It works on release though.
 
-  if (appStateSettings["backupSync"] == false) return false;
+  final spreadsheet = sheetsSyncSpreadsheet;
+  if (spreadsheet.isEmpty && appStateSettings["backupSync"] == false) return false;
   if (appStateSettings["hasSignedIn"] == false) return false;
-  if (errorSigningInDuringCloud == true) return false;
+  if (spreadsheet.isEmpty && errorSigningInDuringCloud == true) return false;
 
   // We only want to prevent this if silent sign in, otherwise we can show the user the google login popup every time on web?
   // Prevent sign-in on web - background sign-in cannot access Google Drive etc.
@@ -241,17 +312,35 @@ Future<bool> _syncData(BuildContext context) async {
 
   final authHeaders = await googleUser!.authHeaders;
   final authenticateClient = GoogleAuthClient(authHeaders);
-  drive.DriveApi driveApi = drive.DriveApi(authenticateClient);
-
-  await createSyncBackup();
-
-  drive.FileList fileList = await driveApi.files.list(
-      spaces: 'appDataFolder', $fields: 'files(id, name, modifiedTime, size)');
-  List<drive.File>? files = fileList.files;
-
-  if (files == null) {
-    throw "No backups found.";
+  try {
+    return await _syncWithStorage(context, authenticateClient,
+        spreadsheet: spreadsheet, downloadOnly: downloadOnly);
+  } finally {
+    authenticateClient.close();
   }
+}
+
+Future<bool> _syncWithStorage(BuildContext context, GoogleAuthClient authenticateClient,
+    {required String spreadsheet, required bool downloadOnly}) async {
+  final driveApi = drive.DriveApi(authenticateClient);
+  final sheetsStorage = spreadsheet.isEmpty
+      ? null
+      : SheetsSyncStorage(authenticateClient, spreadsheet);
+  List<drive.File> files;
+  if (sheetsStorage == null) {
+    await createSyncBackup();
+    final fileList = await driveApi.files.list(
+        spaces: 'appDataFolder', $fields: 'files(id, name, modifiedTime, size)');
+    files = fileList.files ?? [];
+  } else {
+    if (_savingSheetsSnapshot) return false;
+    if (!downloadOnly) await _saveSheetsSnapshot(sheetsStorage);
+    files = await sheetsStorage.list();
+  }
+
+  String checkpoint(drive.File file) => sheetsStorage == null
+      ? getDeviceFromSyncBackupFileName(file.name)
+      : 'sheets:$spreadsheet:${file.id}';
 
   List<drive.File> filesToDownloadSyncChanges = [];
   for (drive.File file in files) {
@@ -276,19 +365,16 @@ Future<bool> _syncData(BuildContext context) async {
       return false;
     }
 
-    loadingIndeterminateKey.currentState?.setVisibility(true);
-
     // we don't want to restore this clients backup
     if (isCurrentDeviceSyncBackupFile(file.name)) continue;
 
     // check if this is a new sync from this specific client
     DateTime lastSynced = await getDateOfLastSyncedWithClient(
-        getDeviceFromSyncBackupFileName(file.name));
+        checkpoint(file));
 
     print("COMPARING TIMES");
     print(file.modifiedTime?.toLocal());
     print(lastSynced);
-    print(lastSynced != file.modifiedTime!.toLocal());
     if (file.modifiedTime == null ||
         lastSynced.isAfter(file.modifiedTime!.toLocal()) ||
         lastSynced == file.modifiedTime!.toLocal()) {
@@ -301,12 +387,18 @@ Future<bool> _syncData(BuildContext context) async {
     if (fileId == null) continue;
     print("SYNCING WITH " + (file.name ?? ""));
     filesSyncing.add(file);
+    loadingIndeterminateKey.currentState?.setVisibility(true);
 
-    List<int> dataStore = [];
-    dynamic response = await driveApi.files
-        .get(fileId, downloadOptions: drive.DownloadOptions.fullMedia);
-    await for (var data in response.stream) {
-      dataStore.insertAll(dataStore.length, data);
+    final List<int> dataStore;
+    if (sheetsStorage != null) {
+      dataStore = await sheetsStorage.download(fileId);
+    } else {
+      final response = await driveApi.files
+          .get(fileId, downloadOptions: drive.DownloadOptions.fullMedia) as drive.Media;
+      dataStore = [];
+      await for (final data in response.stream) {
+        dataStore.addAll(data);
+      }
     }
 
     FinanceDatabase databaseSync;
@@ -360,7 +452,7 @@ Future<bool> _syncData(BuildContext context) async {
         ));
       }
       print("NEW WALLETS");
-      print(newWallets);
+      if (sheetsStorage == null) print(newWallets);
 
       List<TransactionCategory> newCategories =
           await databaseSync.getAllNewCategories(lastSynced);
@@ -374,7 +466,7 @@ Future<bool> _syncData(BuildContext context) async {
         ));
       }
       print("NEW CATEGORIES");
-      print(newCategories);
+      if (sheetsStorage == null) print(newCategories);
 
       List<Budget> newBudgets = await databaseSync.getAllNewBudgets(lastSynced);
       for (Budget newEntry in newBudgets) {
@@ -387,7 +479,7 @@ Future<bool> _syncData(BuildContext context) async {
         ));
       }
       print("NEW BUDGETS");
-      print(newBudgets);
+      if (sheetsStorage == null) print(newBudgets);
 
       List<CategoryBudgetLimit> newCategoryBudgetLimits =
           await databaseSync.getAllNewCategoryBudgetLimits(lastSynced);
@@ -401,7 +493,7 @@ Future<bool> _syncData(BuildContext context) async {
         ));
       }
       print("NEW CATEGORY LIMITS");
-      print(newCategoryBudgetLimits);
+      if (sheetsStorage == null) print(newCategoryBudgetLimits);
 
       List<Transaction> newTransactions =
           await databaseSync.getAllNewTransactions(lastSynced);
@@ -415,7 +507,7 @@ Future<bool> _syncData(BuildContext context) async {
         ));
       }
       print("NEW TRANSACTIONS");
-      print(newTransactions);
+      if (sheetsStorage == null) print(newTransactions);
 
       List<TransactionAssociatedTitle> newTitles =
           await databaseSync.getAllNewAssociatedTitles(lastSynced);
@@ -429,7 +521,7 @@ Future<bool> _syncData(BuildContext context) async {
         ));
       }
       print("NEW TITLES");
-      print(newTitles);
+      if (sheetsStorage == null) print(newTitles);
 
       for (ScannerTemplate newEntry
           in (await databaseSync.getAllNewScannerTemplates(lastSynced))) {
@@ -462,6 +554,7 @@ Future<bool> _syncData(BuildContext context) async {
       for (DeleteLog deleteLog in deleteLogs) {
         syncLogs.add(SyncLog(
           deleteLogType: deleteLog.type,
+          sourceDeleteLog: deleteLog,
           updateLogType: null,
           pk: deleteLog.entryPk,
           transactionDateTime: deleteLog.dateTimeModified,
@@ -469,7 +562,7 @@ Future<bool> _syncData(BuildContext context) async {
       }
 
       print("DELETE LOGS");
-      print(deleteLogs);
+      if (sheetsStorage == null) print(deleteLogs);
     } catch (e) {
       print("Syncing error and failed: " + e.toString());
       filesSyncing.remove(file);
@@ -507,9 +600,13 @@ Future<bool> _syncData(BuildContext context) async {
     await databaseSync.close();
   }
 
-  await database.processSyncLogs(syncLogs);
+  if (downloadOnly && filesSyncing.isEmpty) {
+    loadingProgressKey.currentState?.setProgressPercentage(1);
+    return true;
+  }
+  await database.processSyncLogs(syncLogs, preserveNewerLocalData: sheetsStorage != null);
   for (drive.File file in filesSyncing)
-    setDateOfLastSyncedWithClient(getDeviceFromSyncBackupFileName(file.name),
+    await setDateOfLastSyncedWithClient(checkpoint(file),
         file.modifiedTime?.toLocal() ?? DateTime(0));
 
   try {

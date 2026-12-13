@@ -3598,206 +3598,218 @@ class FinanceDatabase extends _$FinanceDatabase {
   // These are also not logged into the Delete log!
   // ************************************************************
 
-  Future<bool> processSyncLogs(List<SyncLog> syncLogs) async {
-    // We want InsertMode.insertOrReplace because
-    // if null values are inserted we want to overwrite it with a null
-    // For example when a transactions subCategoryPk is set to null
-    // We need to set it to null, nt keep the default when syncing!
-
+  Future<bool> processSyncLogs(List<SyncLog> syncLogs,
+      {bool preserveNewerLocalData = false}) async {
+    final insertMode = preserveNewerLocalData
+        ? InsertMode.insertOrIgnore
+        : InsertMode.insertOrReplace;
     syncLogs.sort(
         (a, b) => a.transactionDateTime!.compareTo(b.transactionDateTime!));
 
-    await batch((batch) {
-      for (SyncLog syncLog in syncLogs) {
-        if (syncLog.deleteLogType != null) {
-          print("Sync Log: Deleting " +
-              syncLog.deleteLogType.toString() +
-              " " +
-              syncLog.pk.toString());
-        } else if (syncLog.updateLogType != null) {
-          String name = "";
-          try {
-            name = syncLog.itemToUpdate?.title;
-          } catch (e) {}
-          try {
-            name = syncLog.itemToUpdate?.name;
-          } catch (e) {}
-          print(
-            "Sync Log: Creating " +
-                syncLog.updateLogType.toString() +
-                " " +
-                name,
-          );
-        }
-
-        if (syncLog.deleteLogType == DeleteLogType.TransactionWallet) {
-          batch.deleteWhere(
-            wallets,
-            (tbl) =>
-                tbl.walletPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-        } else if (syncLog.deleteLogType == DeleteLogType.TransactionCategory) {
-          batch.deleteWhere(
-            categories,
-            (tbl) =>
-                tbl.categoryPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-        } else if (syncLog.deleteLogType == DeleteLogType.Budget) {
-          batch.deleteWhere(
-            budgets,
-            (tbl) =>
-                tbl.budgetPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-        } else if (syncLog.deleteLogType == DeleteLogType.CategoryBudgetLimit) {
-          batch.deleteWhere(
-            categoryBudgetLimits,
-            (tbl) =>
-                tbl.categoryLimitPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-        } else if (syncLog.deleteLogType == DeleteLogType.Transaction) {
-          batch.deleteWhere(
-            transactions,
-            (tbl) =>
-                tbl.transactionPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-        } else if (syncLog.deleteLogType ==
-            DeleteLogType.TransactionAssociatedTitle) {
-          batch.deleteWhere(
-            associatedTitles,
-            (tbl) =>
-                tbl.associatedTitlePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-        } else if (syncLog.deleteLogType == DeleteLogType.ScannerTemplate) {
-          batch.deleteWhere(scannerTemplates,
-              (tbl) => tbl.scannerTemplatePk.equals(syncLog.pk));
-        } else if (syncLog.deleteLogType == DeleteLogType.Objective) {
-          batch.deleteWhere(
-            objectives,
-            (tbl) =>
-                tbl.objectivePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-        } else if (syncLog.updateLogType == UpdateLogType.TransactionWallet) {
-          batch.update(
-            wallets,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.walletPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-          batch.insert(wallets, syncLog.itemToUpdate,
-              mode: InsertMode.insertOrReplace);
-        } else if (syncLog.updateLogType == UpdateLogType.TransactionCategory) {
-          batch.update(
-            categories,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.categoryPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-          batch.insert(categories, syncLog.itemToUpdate,
-              mode: InsertMode.insertOrReplace);
-        } else if (syncLog.updateLogType == UpdateLogType.Budget) {
-          batch.update(
-            budgets,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.budgetPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-          batch.insert(budgets, syncLog.itemToUpdate,
-              mode: InsertMode.insertOrReplace);
-        } else if (syncLog.updateLogType == UpdateLogType.CategoryBudgetLimit) {
-          batch.update(
-            categoryBudgetLimits,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.categoryLimitPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-          batch.insert(categoryBudgetLimits, syncLog.itemToUpdate,
-              mode: InsertMode.insertOrReplace);
-        } else if (syncLog.updateLogType == UpdateLogType.Transaction) {
-          batch.update(
-            transactions,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.transactionPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-          batch.insert(transactions, syncLog.itemToUpdate,
-              mode: InsertMode.insertOrReplace);
-        } else if (syncLog.updateLogType ==
-            UpdateLogType.TransactionAssociatedTitle) {
-          batch.update(
-            associatedTitles,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.associatedTitlePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-          batch.insert(associatedTitles, syncLog.itemToUpdate,
-              mode: InsertMode.insertOrReplace);
-        } else if (syncLog.updateLogType == UpdateLogType.ScannerTemplate) {
-          batch.update(
-            scannerTemplates,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.scannerTemplatePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-          batch.insert(scannerTemplates, syncLog.itemToUpdate,
-              mode: InsertMode.insertOrReplace);
-        } else if (syncLog.updateLogType == UpdateLogType.Objective) {
-          batch.update(
-            objectives,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.objectivePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-          batch.insert(objectives, syncLog.itemToUpdate,
-              mode: InsertMode.insertOrReplace);
+    return transaction(() async {
+      final tombstones = <(String, String), DateTime>{};
+      if (preserveNewerLocalData) {
+        final deletions = [
+          ...await getAllDeleteLogs(),
+          for (final log in syncLogs)
+            if (log.sourceDeleteLog case final DeleteLog deletion) deletion,
+        ];
+        for (final deletion in deletions) {
+          final key = (deletion.type.name, deletion.entryPk);
+          final previous = tombstones[key];
+          if (previous == null || deletion.dateTimeModified.isAfter(previous)) {
+            tombstones[key] = deletion.dateTimeModified;
+          }
         }
       }
+
+      await batch((batch) {
+        for (final syncLog in syncLogs) {
+          if (preserveNewerLocalData) {
+            final updateType = syncLog.updateLogType;
+            final deletedAt = updateType == null
+                ? null
+                : tombstones[(updateType.name, syncLog.pk)];
+            if (deletedAt != null &&
+                !syncLog.transactionDateTime!.isAfter(deletedAt)) continue;
+
+            final deletion = syncLog.sourceDeleteLog;
+            if (deletion != null) {
+              batch.insert(deleteLogs, deletion, mode: InsertMode.insertOrIgnore);
+            }
+          }
+          if (syncLog.deleteLogType == DeleteLogType.TransactionWallet) {
+            batch.deleteWhere(
+              wallets,
+              (tbl) =>
+                  tbl.walletPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+          } else if (syncLog.deleteLogType == DeleteLogType.TransactionCategory) {
+            batch.deleteWhere(
+              categories,
+              (tbl) =>
+                  tbl.categoryPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+          } else if (syncLog.deleteLogType == DeleteLogType.Budget) {
+            batch.deleteWhere(
+              budgets,
+              (tbl) =>
+                  tbl.budgetPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+          } else if (syncLog.deleteLogType == DeleteLogType.CategoryBudgetLimit) {
+            batch.deleteWhere(
+              categoryBudgetLimits,
+              (tbl) =>
+                  tbl.categoryLimitPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+          } else if (syncLog.deleteLogType == DeleteLogType.Transaction) {
+            batch.deleteWhere(
+              transactions,
+              (tbl) =>
+                  tbl.transactionPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+          } else if (syncLog.deleteLogType ==
+              DeleteLogType.TransactionAssociatedTitle) {
+            batch.deleteWhere(
+              associatedTitles,
+              (tbl) =>
+                  tbl.associatedTitlePk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+          } else if (syncLog.deleteLogType == DeleteLogType.ScannerTemplate) {
+            batch.deleteWhere(scannerTemplates,
+                (tbl) => tbl.scannerTemplatePk.equals(syncLog.pk) &
+                    (preserveNewerLocalData
+                        ? tbl.dateTimeModified.isSmallerThanValue(syncLog.transactionDateTime!)
+                        : const Constant(true)));
+          } else if (syncLog.deleteLogType == DeleteLogType.Objective) {
+            batch.deleteWhere(
+              objectives,
+              (tbl) =>
+                  tbl.objectivePk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+          } else if (syncLog.updateLogType == UpdateLogType.TransactionWallet) {
+            batch.update(
+              wallets,
+              syncLog.itemToUpdate,
+              where: (tbl) =>
+                  tbl.walletPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+            batch.insert(wallets, syncLog.itemToUpdate,
+                mode: insertMode);
+          } else if (syncLog.updateLogType == UpdateLogType.TransactionCategory) {
+            batch.update(
+              categories,
+              syncLog.itemToUpdate,
+              where: (tbl) =>
+                  tbl.categoryPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+            batch.insert(categories, syncLog.itemToUpdate,
+                mode: insertMode);
+          } else if (syncLog.updateLogType == UpdateLogType.Budget) {
+            batch.update(
+              budgets,
+              syncLog.itemToUpdate,
+              where: (tbl) =>
+                  tbl.budgetPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+            batch.insert(budgets, syncLog.itemToUpdate,
+                mode: insertMode);
+          } else if (syncLog.updateLogType == UpdateLogType.CategoryBudgetLimit) {
+            batch.update(
+              categoryBudgetLimits,
+              syncLog.itemToUpdate,
+              where: (tbl) =>
+                  tbl.categoryLimitPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+            batch.insert(categoryBudgetLimits, syncLog.itemToUpdate,
+                mode: insertMode);
+          } else if (syncLog.updateLogType == UpdateLogType.Transaction) {
+            batch.update(
+              transactions,
+              syncLog.itemToUpdate,
+              where: (tbl) =>
+                  tbl.transactionPk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+            batch.insert(transactions, syncLog.itemToUpdate,
+                mode: insertMode);
+          } else if (syncLog.updateLogType ==
+              UpdateLogType.TransactionAssociatedTitle) {
+            batch.update(
+              associatedTitles,
+              syncLog.itemToUpdate,
+              where: (tbl) =>
+                  tbl.associatedTitlePk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+            batch.insert(associatedTitles, syncLog.itemToUpdate,
+                mode: insertMode);
+          } else if (syncLog.updateLogType == UpdateLogType.ScannerTemplate) {
+            batch.update(
+              scannerTemplates,
+              syncLog.itemToUpdate,
+              where: (tbl) =>
+                  tbl.scannerTemplatePk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+            batch.insert(scannerTemplates, syncLog.itemToUpdate,
+                mode: insertMode);
+          } else if (syncLog.updateLogType == UpdateLogType.Objective) {
+            batch.update(
+              objectives,
+              syncLog.itemToUpdate,
+              where: (tbl) =>
+                  tbl.objectivePk.equals(syncLog.pk) &
+                  tbl.dateTimeModified.isSmallerThanValue(
+                    syncLog.transactionDateTime ?? DateTime.now(),
+                  ),
+            );
+            batch.insert(objectives, syncLog.itemToUpdate,
+                mode: insertMode);
+          }
+        }
+      });
+      return true;
     });
-    return true;
   }
 
   // This doesn't handle shared transactions!
