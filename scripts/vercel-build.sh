@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-FLUTTER_VERSION="3.22.3"
+FLUTTER_VERSION="3.50.3"
 BUILD_TMP="${TMPDIR:-/tmp}"
 FLUTTER_ROOT="$BUILD_TMP/flutter-$FLUTTER_VERSION"
 FLUTTER_ARCHIVE="$BUILD_TMP/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
@@ -27,4 +27,4 @@ flutter precache --web
 
 cd budget
 flutter pub get
-flutter build web --release --web-renderer canvaskit --no-tree-shake-icons
+flutter build web --release --no-web-resources-cdn --no-wasm-dry-run

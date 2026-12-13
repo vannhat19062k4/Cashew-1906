@@ -1,4 +1,4 @@
-import 'package:animations/animations.dart';
+import 'dart:async';
 import 'package:budget/colors.dart';
 import 'package:budget/database/initializeDefaultDatabase.dart';
 import 'package:budget/database/tables.dart';
@@ -38,17 +38,13 @@ import 'package:budget/struct/shareBudget.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/bottomNavBar.dart';
-import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
-import 'package:budget/widgets/importDB.dart';
-import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/openContainerNavigation.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
@@ -62,7 +58,6 @@ import 'package:budget/widgets/globalLoadingProgress.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
-import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:budget/widgets/util/checkWidgetLaunch.dart';
@@ -353,6 +348,24 @@ Future<bool> runAllCloudFunctions(BuildContext context,
 }
 
 class PageNavigationFrameworkState extends State<PageNavigationFramework> {
+  Timer? _sheetsPoll;
+
+  @override
+  void dispose() {
+    _sheetsPoll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _pollSheets() async {
+    if (!mounted || !entireAppLoaded || runningCloudFunctions ||
+        googleUser == null || sheetsSyncSpreadsheet.isEmpty) return;
+    try {
+      await syncData(context, downloadOnly: true);
+    } catch (error) {
+      debugPrint('Google Sheets download failed: ${error.runtimeType}');
+    }
+  }
+
   final List<Widget> pages = [
     HomePage(key: homePageStateKey), // 0
     TransactionsListPage(key: transactionsListPageStateKey), //1
@@ -404,6 +417,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
   @override
   void initState() {
     super.initState();
+    _sheetsPoll = Timer.periodic(const Duration(minutes: 1), (_) => _pollSheets());
 
     // Functions to run after entire UI loaded
     Future.delayed(Duration.zero, () async {

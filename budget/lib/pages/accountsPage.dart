@@ -15,6 +15,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
+import 'package:budget/widgets/sheetsSyncSettings.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -50,7 +51,7 @@ class AccountsPageState extends State<AccountsPage> {
       ),
       child: Center(
         child: TextFont(
-            text: googleUser?.displayName![0] ?? "",
+            text: (googleUser?.displayName ?? "").characters.firstOrNull ?? "",
             fontSize: 60,
             textAlign: TextAlign.center,
             fontWeight: FontWeight.bold,
@@ -117,6 +118,7 @@ class AccountsPageState extends State<AccountsPage> {
                 ? Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      const SheetsSyncSettings(),
                       SettingsContainerOutlined(
                         title: getPlatform() == PlatformOS.isIOS
                             ? "google-drive-backup".tr()
@@ -134,6 +136,7 @@ class AccountsPageState extends State<AccountsPage> {
                 : Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      const SheetsSyncSettings(),
                       SizedBox(height: 35),
                       getPlatform() == PlatformOS.isIOS
                           ? Container(

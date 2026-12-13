@@ -10,6 +10,7 @@ import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/shareBudget.dart';
+import 'package:budget/struct/sheetsSyncStorage.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
@@ -65,6 +66,10 @@ class GoogleAuthClient extends http.BaseClient {
   final Map<String, String> _headers;
   final http.Client _client = new http.Client();
   GoogleAuthClient(this._headers);
+
+  @override
+  void close() => _client.close();
+
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     return _client.send(request..headers.addAll(_headers));
   }
@@ -118,6 +123,7 @@ Future<bool> signInGoogle(
         "https://www.googleapis.com/auth/userinfo.profile",
         "https://www.googleapis.com/auth/userinfo.email",
         drive.DriveApi.driveAppdataScope,
+        if (sheetsSyncSpreadsheet.isNotEmpty) sheetsSyncScope,
         ...(drivePermissionsAttachments == true
             ? [drive.DriveApi.driveFileScope]
             : []),
@@ -177,7 +183,9 @@ Future<bool> signInGoogle(
     openSnackbar(
       SnackbarMessage(
         title: "sign-in-error".tr(),
-        description: "sign-in-error-description".tr(),
+        description: e is PlatformException
+            ? '${"sign-in-error-description".tr()} (${e.code})'
+            : "sign-in-error-description".tr(),
         icon: appStateSettings["outlinedIcons"]
             ? Icons.error_outlined
             : Icons.error_rounded,

@@ -47,12 +47,12 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyBGiaRl72d4k3Ki0dh8ra-gU4v2z04CgIw',
-    appId: '1:267621253497:web:12558fe9abebf7fa842fa8',
-    messagingSenderId: '267621253497',
-    projectId: 'budget-app-flutter',
-    authDomain: 'budget-app-flutter.firebaseapp.com',
-    storageBucket: 'budget-app-flutter.appspot.com',
+    apiKey: 'AIzaSyB2TZRYuwE3z0Qou9dX-WTx-5VcMdTe1ck',
+    appId: '1:591796670362:web:e2ccaecf7d8312d793f423',
+    messagingSenderId: '591796670362',
+    projectId: 'cashew-v2',
+    authDomain: 'cashew-v2.firebaseapp.com',
+    storageBucket: 'cashew-v2.firebasestorage.app',
   );
 
   static const FirebaseOptions android = FirebaseOptions(

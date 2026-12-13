@@ -268,7 +268,7 @@ class HexColor extends Color {
     }
   }
 
-  HexColor(final String? hexColor, {final Color? defaultColor})
+  HexColor(String? hexColor, {Color? defaultColor})
       : super(_getColorFromHex(hexColor, defaultColor, context));
 }
 

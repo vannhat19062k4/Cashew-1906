@@ -6,3 +6,8 @@ late String clientID;
 late FinanceDatabase database;
 late SharedPreferences sharedPreferences;
 final uuid = Uuid();
+
+const sheetsSyncPreference = 'googleSheetsSyncSpreadsheet';
+
+String get sheetsSyncSpreadsheet =>
+    sharedPreferences.getString(sheetsSyncPreference) ?? '';
